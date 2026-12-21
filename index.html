@@ -1,0 +1,48 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><link rel="icon" href="data:,">
+<title>자료 열기</title>
+<style>body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f6f7f3;color:#24433a;font:16px/1.7 system-ui,sans-serif}p{text-align:center;word-break:keep-all;padding:1.5rem}</style>
+</head><body><p id="status" role="status">받은 전용 링크로 열어 주세요.</p>
+<script>(async function unlock() {
+  const status = document.getElementById('status');
+  const sessionName = 'reader:' + location.pathname;
+  let token;
+  if (location.hash.startsWith('#key=')) {
+    token = location.hash.slice(5);
+    history.replaceState(null, '', location.pathname + location.search);
+  } else {
+    try { token = sessionStorage.getItem(sessionName); } catch {}
+  }
+  const retry = () => {
+    if (location.hash.startsWith('#key=')) location.reload();
+  };
+  window.addEventListener('hashchange', retry);
+  if (!token) return;
+  if (!crypto.subtle) {
+    status.textContent = '보안 연결을 지원하는 브라우저에서 열어야 합니다.';
+    return;
+  }
+  let plaintext;
+  try {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error();
+    status.textContent = '자료를 여는 중입니다.';
+    const base64 = token.replaceAll('-', '+').replaceAll('_', '/') + '=';
+    const raw = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    const secret = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const response = await fetch('./atlas.bin', {credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
+    if (!response.ok) throw new Error();
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const opened = await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12),tagLength:128},
+      secret, bytes.subarray(12));
+    plaintext = new TextDecoder().decode(opened);
+  } catch {
+    status.textContent = '자료를 열 수 없습니다. 받은 링크와 네트워크 연결을 확인해 주세요.';
+    return;
+  }
+  try { sessionStorage.setItem(sessionName, token); } catch {}
+  window.removeEventListener('hashchange', retry);
+  document.open();
+  document.write(plaintext);
+  document.close();
+})();</script></body></html>
